@@ -9,11 +9,13 @@ from astrbot.api.message_components import (
 import aiohttp
 import base64
 import asyncio
+from pathlib import Path
 from io import BytesIO
 from PIL import Image as PILImage
 from astrbot.core.utils.session_waiter import session_waiter, SessionController
+from data.plugins.astrbot_plugin_shitu.soutubot import Soutubot
 
-@register("animetrace", "deepseekR1", "动漫/Gal图片识别插件", "1.4.4")
+@register("animetrace", "deepseekR1 & Kimi", "动漫/Gal/nh本子图片识别插件", "1.4.5")
 class AnimeTracePlugin(Star):
     def __init__(self, context: Context):
         super().__init__(context)
@@ -30,6 +32,10 @@ class AnimeTracePlugin(Star):
     @filter.command("gal", "GalGame图片识别")
     async def gal_search(self, event: AstrMessageEvent):
         await self.start_image_listener(event, "full_game_model_kira")
+
+    @filter.command("nh", "NH 本子识别")
+    async def nh_search(self, event: AstrMessageEvent):
+        await self.start_image_listener(event, "nh_model")
 
     async def start_image_listener(self, event: AstrMessageEvent, model: str):
         initial_image_url = await self.extract_image_from_event(event)
@@ -62,10 +68,22 @@ class AnimeTracePlugin(Star):
     async def process_and_send_result(self, event: AstrMessageEvent, image_url: str, model: str):
         try:
             img_data = await self.process_image(image_url)
-            results = await self.search_anime(img_data, model)
-            response = self.format_response(results, model)
-            await event.send(event.plain_result(response))
+            if model == "nh_model":
+                tmp = Path("tmp.jpg")
+                tmp.write_bytes(base64.b64decode(img_data))
+
+                soutubot = Soutubot()
+                results = await soutubot.do_search(tmp)
+                tmp.unlink(missing_ok=True)
+
+                await event.send(event.plain_result(f"{results[0][Soutubot.TITLE]} {results[0][Soutubot.PREVIEW_IMAGE_URL]}"))
+            else:
+                results = await self.search_anime(img_data, model)
+                response = self.format_response(results, model)
+                await event.send(event.plain_result(response))
         except Exception as e:
+            if not tmp:
+                tmp.unlink(missing_ok=True)
             logger.error(f"识别失败: {str(e)}")
             await event.send(event.plain_result(f"❌ 识别失败: {str(e)}"))
 
